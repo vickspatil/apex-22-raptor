@@ -1,0 +1,13 @@
+{
+  "name": "apex-22-raptor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "APEX-22 Raptor Three.js multiplayer dogfight game built with Sculta",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

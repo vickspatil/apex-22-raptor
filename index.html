@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>APEX-22 // LAN Dogfight</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <canvas id="hud-canvas"></canvas>
+
+  <!-- In-Flight HUD -->
+  <div id="hud-ui" class="hidden">
+    <div class="top-left">
+      <div class="callsign">
+        <span id="hud-callsign">APEX-22</span>
+        <span class="badge" id="cam-label">CHASE</span>
+        <span class="badge mode-badge" id="mode-badge">FFA</span>
+        <span class="badge hidden" id="pad-badge">PAD</span>
+        <span class="badge rec-badge hidden" id="rec-indicator">● REC 00:00</span>
+      </div>
+      <div class="mission-stats">
+        <div class="stat"><span class="label">SCORE</span><span class="val" id="score-val">0</span></div>
+        <div class="stat"><span class="label">KILLS</span><span class="val" id="kills-val">0</span></div>
+        <div class="stat"><span class="label">RINGS</span><span class="val" id="rings-val">0</span></div>
+        <div class="stat"><span class="label">DRONES</span><span class="val" id="drones-val">0</span></div>
+      </div>
+    </div>
+
+    <!-- Top Center Match Clock & Team Scores -->
+    <div class="top-center">
+      <div class="match-clock" id="match-clock">03:00</div>
+      <div class="team-scoreboard hidden" id="team-bar">
+        <span class="team-chip alpha">ALPHA <strong id="alpha-score">0</strong></span>
+        <span class="vs-sep">VS</span>
+        <span class="team-chip bravo"><strong id="bravo-score">0</strong> BRAVO</span>
+      </div>
+      <div class="leader-pill hidden" id="leader-pill">LEADER: —</div>
+    </div>
+
+    <div class="top-right">
+      <div class="top-buttons">
+        <button class="hud-btn rec-btn" id="btn-rec" title="Start/Stop Stunt Recording (V)">● REC [V]</button>
+        <button class="hud-btn" id="btn-clip20" title="Instant Replay Last 20s (B)">CLIP 20s [B]</button>
+        <button class="hud-btn" id="btn-gear" title="Toggle Landing Gear (G)">GEAR: UP [G]</button>
+        <button class="hud-btn" id="btn-cam" title="Switch Camera (C)">CAM [C]</button>
+        <button class="hud-btn" id="btn-radar" title="Toggle Radar Range (N)">RADAR: 3KM [N]</button>
+        <button class="hud-btn" id="btn-invert" title="Invert Pitch (I)">PITCH: NORM [I]</button>
+        <button class="hud-btn" id="btn-mute" title="Toggle Audio (M)">SFX: ON [M]</button>
+        <button class="hud-btn" id="btn-help" title="Toggle Controls (H)">HELP [H]</button>
+        <button class="hud-btn danger-btn" id="btn-exit-lobby" title="Back to Lobby (Esc)">← LOBBY</button>
+        <button class="hud-btn danger-btn hidden" id="btn-end-lobby" title="End Match for Everyone (Host)">END MATCH</button>
+      </div>
+      <div id="kill-feed"></div>
+    </div>
+
+    <!-- Center Warnings -->
+    <div id="alert-banner" class="hidden">PULL UP</div>
+    <div id="missile-banner" class="hidden">MISSILE INCOMING</div>
+    <div id="ils-banner" class="hidden"></div>
+    <div id="toast-banner" class="hidden"></div>
+    <div id="respawn-banner" class="hidden">AIRFRAME DESTROYED — RESPAWNING...</div>
+
+    <!-- Damage Red Vignette -->
+    <div id="damage-vignette"></div>
+
+    <!-- Bottom Telemetry Bars -->
+    <div class="bottom-bar">
+      <div class="gauge-block hp-block">
+        <div class="gauge-header"><span>HULL HP</span><span id="hp-val">100%</span></div>
+        <div class="bar-track"><div class="bar-fill hp-fill" id="hp-bar"></div></div>
+      </div>
+
+      <div class="gauge-block">
+        <div class="gauge-header"><span>THROTTLE <strong id="throttle-pct">55%</strong></span><span id="mach-val">M 0.45</span></div>
+        <div class="bar-track"><div class="bar-fill throttle-fill" id="throttle-bar"></div></div>
+      </div>
+
+      <div class="gauge-block boost-block">
+        <div class="gauge-header"><span>AFTERBURNER</span><span id="boost-val">100%</span></div>
+        <div class="bar-track"><div class="bar-fill boost-fill" id="boost-bar"></div></div>
+      </div>
+
+      <div class="gauge-block">
+        <div class="gauge-header"><span>G-LOAD</span><span id="gload-val">1.0 G</span></div>
+        <div class="bar-track"><div class="bar-fill gload-fill" id="gload-bar"></div></div>
+      </div>
+    </div>
+
+    <!-- Compact Controls Help -->
+    <div id="controls-panel">
+      <div><kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd> Pitch</div>
+      <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Roll &amp; Bank</div>
+      <div><kbd>R</kbd><kbd>F</kbd> / <kbd>+</kbd><kbd>-</kbd> Throttle 0–100% (<kbd>`</kbd><kbd>1</kbd>–<kbd>0</kbd>)</div>
+      <div><kbd>Q</kbd><kbd>E</kbd> Yaw · <kbd>Shift</kbd> Afterburner · <kbd>Ctrl</kbd> Brake</div>
+      <div><kbd>G</kbd> Landing Gear · <kbd>Tab</kbd> Scores · <kbd>Space</kbd>/<kbd>Click</kbd> Fire</div>
+      <div><kbd>C</kbd> Cam · <kbd>N</kbd> Radar · <kbd>V</kbd> Record · <kbd>B</kbd> Clip 20s</div>
+      <div><kbd>PAD</kbd> LS Fly · RT/LT Thr · LB/RB Yaw · A Fire · B AB · X Gear · Y Cam</div>
+    </div>
+  </div>
+
+  <!-- Cinematic Stunt Replay & Recording Studio -->
+  <div id="replay-studio" class="hidden">
+    <div class="rs-top">
+      <div class="rs-title-group">
+        <span class="rs-badge">STUNT REPLAY STUDIO</span>
+        <span class="rs-clip-name" id="rs-clip-name">UNSAVED STUNT CLIP</span>
+        <span class="rs-export-pill hidden" id="rs-export-pill">● RECORDING VIDEO...</span>
+      </div>
+      <div class="rs-top-actions">
+        <button class="hud-btn" id="rs-btn-save-clip" title="Save stunt clip to browser library">SAVE CLIP</button>
+        <button class="hud-btn" id="rs-btn-export-json" title="Download 3D clip JSON file">EXPORT .JSON</button>
+        <button class="hud-btn rec-btn" id="rs-btn-export-webm" title="Record and download .webm video at current speed & angle">EXPORT VIDEO (.WEBM)</button>
+        <button class="hud-btn" id="rs-btn-clips-drawer" title="Open saved stunt clips">SAVED CLIPS (<span id="rs-saved-count">0</span>)</button>
+        <button class="hud-btn danger-btn" id="rs-btn-exit">← BACK</button>
+      </div>
+    </div>
+
+    <!-- Saved Clips Drawer -->
+    <div id="rs-clips-drawer" class="rs-drawer hidden">
+      <div class="rs-drawer-header">
+        <span>SAVED STUNT CLIPS</span>
+        <label class="mini-btn import-label">
+          IMPORT .JSON
+          <input id="rs-import-file" type="file" accept=".json" hidden />
+        </label>
+      </div>
+      <div id="rs-clips-list" class="rs-clips-list"></div>
+    </div>
+
+    <!-- Orbit Hint -->
+    <div class="rs-hint" id="rs-cam-hint">DRAG TO ORBIT · SCROLL TO ZOOM · SWITCH ANGLES &amp; SPEED LIVE</div>
+
+    <!-- Bottom Studio Transport, Camera Angles & Speed Controls -->
+    <div class="rs-bottom">
+      <div class="rs-row rs-timeline-row">
+        <button class="rs-play-btn" id="rs-btn-play">❚❚</button>
+        <span class="rs-time" id="rs-time-cur">00:00.0</span>
+        <input id="rs-scrubber" type="range" min="0" max="1000" value="0" />
+        <span class="rs-time" id="rs-time-tot">00:10.0</span>
+        <button class="mini-btn active" id="rs-btn-loop" title="Loop playback">LOOP</button>
+      </div>
+
+      <div class="rs-row rs-controls-row">
+        <div class="rs-control-group">
+          <span class="rs-lbl">ANGLE:</span>
+          <button class="rs-chip active" data-rcam="orbit">FREE ORBIT</button>
+          <button class="rs-chip" data-rcam="chase">CHASE</button>
+          <button class="rs-chip" data-rcam="flyby">FLYBY</button>
+          <button class="rs-chip" data-rcam="wingman">WINGMAN</button>
+          <button class="rs-chip" data-rcam="nose">NOSE CAM</button>
+          <button class="rs-chip" data-rcam="cockpit">COCKPIT</button>
+        </div>
+
+        <div class="rs-control-group">
+          <span class="rs-lbl">SPEED:</span>
+          <button class="rs-speed-btn" data-spd="0.1">0.1×</button>
+          <button class="rs-speed-btn" data-spd="0.25">0.25×</button>
+          <button class="rs-speed-btn" data-spd="0.5">0.5×</button>
+          <button class="rs-speed-btn active" data-spd="1">1×</button>
+          <button class="rs-speed-btn" data-spd="2">2×</button>
+          <input id="rs-speed-slider" type="range" min="0.05" max="3" step="0.05" value="1" />
+          <span class="rs-speed-readout" id="rs-speed-val">1.00×</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cinematic 5s Killcam Overlay -->
+  <div id="killcam-overlay" class="hidden">
+    <div class="kc-bar kc-top">
+      <div class="kc-rec"><span class="kc-dot"></span> <span id="kc-mode-label">KILLCAM REPLAY</span></div>
+      <div class="kc-time" id="kc-replay-time">T -04.2s</div>
+    </div>
+    <div class="kc-vignette"></div>
+    <div class="kc-bar kc-bottom">
+      <div class="kc-info">
+        <span class="kc-killer" id="kc-killer-text">SHOT DOWN BY MAVERICK</span>
+        <span class="kc-weapon" id="kc-weapon-badge">FOX-3</span>
+      </div>
+      <div class="kc-respawn" id="kc-respawn-text">RESPAWNING IN 5.0s</div>
+    </div>
+  </div>
+
+  <!-- Hold TAB Live Scoreboard Modal -->
+  <div id="scoreboard-modal" class="hidden">
+    <div class="sb-card">
+      <div class="sb-header">
+        <span id="sb-title">LIVE SCOREBOARD</span>
+        <span id="sb-clock">03:00</span>
+      </div>
+      <div id="sb-teams-summary" class="sb-teams hidden"></div>
+      <table class="sb-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>PILOT</th>
+            <th>TEAM</th>
+            <th>SCORE</th>
+            <th>K / D</th>
+            <th>RINGS</th>
+            <th>DRONES</th>
+          </tr>
+        </thead>
+        <tbody id="sb-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- LAN Lobby / Match-Over Overlay -->
+  <div id="overlay">
+    <div class="card lobby-card">
+      <div class="eyebrow">APEX-22 RAPTOR // LAN MULTIPLAYER DOGFIGHT</div>
+      <h1>APEX-22 <span class="accent">SKY INTERCEPT</span></h1>
+
+      <!-- LAN Join Banner -->
+      <div class="lan-banner" id="lan-banner">
+        <span class="lan-dot" id="ws-dot"></span>
+        <span class="lan-text" id="lan-url-text">CONNECTING TO LAN SERVER...</span>
+        <button class="mini-btn" id="btn-copy-lan">COPY URL</button>
+      </div>
+
+      <!-- Lobby View -->
+      <div id="lobby-view">
+        <div class="lobby-grid">
+          <!-- Left Column: Pilot & Match Settings -->
+          <div class="lobby-col">
+            <div class="field-group">
+              <label for="input-name">PILOT CALLSIGN</label>
+              <div class="inline-row">
+                <input id="input-name" type="text" maxlength="14" placeholder="MAVERICK" />
+                <button class="mini-btn" id="btn-set-name">SET</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label>MATCH MODE <span class="host-note" id="host-note">(HOST)</span></label>
+              <div class="seg-group">
+                <button class="seg-btn active" id="mode-ffa" data-mode="ffa">SINGLES (FFA)</button>
+                <button class="seg-btn" id="mode-teams" data-mode="teams">TEAMS (2 SQUADS)</button>
+              </div>
+            </div>
+
+            <div class="field-group hidden" id="team-picker-wrap">
+              <label>YOUR SQUADRON</label>
+              <div class="seg-group">
+                <button class="seg-btn team-alpha-btn" id="pick-alpha">ALPHA (BLUE)</button>
+                <button class="seg-btn team-bravo-btn" id="pick-bravo">BRAVO (RED)</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label>START POSITION <span class="host-note">(HOST / SOLO)</span></label>
+              <div class="seg-group">
+                <button class="seg-btn active" id="spawn-runway">RUNWAY TAKEOFF</button>
+                <button class="seg-btn" id="spawn-air">AIRBORNE</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label>MATCH TIMER <span class="host-note" id="timer-host-note">(HOST)</span></label>
+              <div class="timer-presets">
+                <button class="preset-btn" data-sec="120">2:00</button>
+                <button class="preset-btn active" data-sec="180">3:00</button>
+                <button class="preset-btn" data-sec="300">5:00</button>
+                <button class="preset-btn" data-sec="600">10:00</button>
+                <button class="preset-btn" data-sec="0">∞</button>
+              </div>
+              <div class="custom-timer-row">
+                <span>CUSTOM:</span>
+                <input id="custom-min" type="number" min="0" max="60" value="3" />
+                <span>m</span>
+                <input id="custom-sec" type="number" min="0" max="59" value="0" />
+                <span>s</span>
+                <button class="mini-btn" id="btn-apply-timer">APPLY</button>
+              </div>
+            </div>
+
+            <div class="points-strip">
+              <span><strong>+1000</strong> KILL</span>
+              <span><strong>+600</strong> TUNNEL</span>
+              <span><strong>+500</strong> LAND</span>
+              <span><strong>+400</strong> BRIDGE</span>
+              <span><strong>+350</strong> DRONE/PYLON</span>
+              <span><strong>+200</strong> RING</span>
+            </div>
+          </div>
+
+          <!-- Right Column: Connected Pilots Roster -->
+          <div class="lobby-col roster-col">
+            <div class="roster-header">
+              <span>CONNECTED PILOTS</span>
+              <span id="roster-count">0 ONLINE</span>
+            </div>
+            <div id="roster-list" class="roster-list"></div>
+          </div>
+        </div>
+
+        <div class="lobby-actions lobby-actions-3">
+          <button id="btn-launch" class="primary-btn" disabled>LOADING RAPTOR.GLB...</button>
+          <button id="btn-solo" class="secondary-btn" disabled>SOLO PRACTICE</button>
+          <button id="btn-open-studio" class="secondary-btn" disabled>SAVED STUNTS (<span id="lobby-saved-count">0</span>)</button>
+        </div>
+      </div>
+
+      <!-- Match-Over Podium View -->
+      <div id="results-view" class="hidden">
+        <div class="winner-banner" id="winner-banner">ALPHA SQUADRON WINS!</div>
+        <div class="results-teams hidden" id="results-teams"></div>
+        <table class="sb-table results-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>PILOT</th>
+              <th>TEAM</th>
+              <th>SCORE</th>
+              <th>K / D</th>
+              <th>RINGS</th>
+              <th>DRONES</th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+        <div class="lobby-actions">
+          <button id="btn-rematch" class="primary-btn">PLAY AGAIN</button>
+          <button id="btn-back-lobby" class="secondary-btn">← BACK TO LOBBY</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./game.js"></script>
+</body>
+</html>

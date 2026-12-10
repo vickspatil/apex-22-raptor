@@ -1,0 +1,567 @@
+# ==============================================================================
+# F-22 RAPTOR-INSPIRED 5TH-GEN STEALTH AIR-SUPERIORITY FIGHTER ("APEX-22")
+# ==============================================================================
+# Coordinate system: meters, -Y forward (nose), +Y aft (tail), +X starboard, +Z up.
+# Length: ~18.9 m | Wingspan: ~13.6 m | Height: ~3.8 m (in-flight clean stealth config)
+# Strict watertight polyhedral solid assembly with glTF 2.0 PBR materials & hierarchy.
+units("m")
+smooth(32)
+
+# ============================================================
+# 1. PARAMETRIC SECTION HELPERS
+# ============================================================
+
+# Chined stealth fuselage cross-section in loft coords (z_l = -Y_w, x_l = X_w, y_l = Z_w)
+def fuse_sec(w_chine, z_chine, w_top, z_top, z_shoulder, w_bot, z_bot) = [
+  (0.0, z_top),
+  (-w_top * 0.55, z_top - (z_top - z_shoulder) * 0.24),
+  (-w_top, z_shoulder),
+  (-w_chine, z_chine),
+  (-w_chine * 0.88, z_chine - (z_chine - z_bot) * 0.42),
+  (-w_bot, z_bot),
+  (0.0, z_bot - 0.03),
+  (w_bot, z_bot),
+  (w_chine * 0.88, z_chine - (z_chine - z_bot) * 0.42),
+  (w_chine, z_chine),
+  (w_top, z_shoulder),
+  (w_top * 0.55, z_top - (z_top - z_shoulder) * 0.24)
+]
+
+# Aft twin-engine nacelle fuselage section (pronounced twin dorsal humps + central valley)
+def aft_sec(w_chine, z_chine, w_hump, z_hump, z_valley, w_bot, z_bot) = [
+  (0.0, z_valley),
+  (-w_hump * 0.48, z_hump),
+  (-w_hump * 0.88, z_hump - 0.08),
+  (-w_chine, z_chine),
+  (-w_chine * 0.90, z_chine - (z_chine - z_bot) * 0.45),
+  (-w_bot, z_bot),
+  (0.0, z_bot - 0.02),
+  (w_bot, z_bot),
+  (w_chine * 0.90, z_chine - (z_chine - z_bot) * 0.45),
+  (w_chine, z_chine),
+  (w_hump * 0.88, z_hump - 0.08),
+  (w_hump * 0.48, z_hump)
+]
+
+# Supersonic cambered biconvex airfoil for spanwise loft along +X (| rot(0, 90, 0))
+def airfoil_x(y_le, y_te, z_mid, thick, camber=0.0) = [
+  (-z_mid, y_le),
+  (-(z_mid - thick * 0.30),                y_le + (y_te - y_le) * 0.18),
+  (-(z_mid - thick * 0.46),                y_le + (y_te - y_le) * 0.40),
+  (-(z_mid - thick * 0.36),                y_le + (y_te - y_le) * 0.68),
+  (-(z_mid - thick * 0.14),                y_le + (y_te - y_le) * 0.90),
+  (-z_mid, y_te),
+  (-(z_mid + thick * 0.16 + camber * 0.2), y_le + (y_te - y_le) * 0.90),
+  (-(z_mid + thick * 0.42 + camber * 0.7), y_le + (y_te - y_le) * 0.68),
+  (-(z_mid + thick * 0.50 + camber),       y_le + (y_te - y_le) * 0.40),
+  (-(z_mid + thick * 0.34 + camber * 0.6), y_le + (y_te - y_le) * 0.18)
+]
+
+# Symmetric diamond-biconvex airfoil for vertical tail lofted along +Z
+def vtail_sec(x_c, y_le, y_te, half_t) = [
+  (x_c, y_le),
+  (x_c + half_t * 0.65, y_le + (y_te - y_le) * 0.22),
+  (x_c + half_t,        y_le + (y_te - y_le) * 0.45),
+  (x_c + half_t * 0.78, y_le + (y_te - y_le) * 0.72),
+  (x_c + half_t * 0.28, y_le + (y_te - y_le) * 0.92),
+  (x_c, y_te),
+  (x_c - half_t * 0.28, y_le + (y_te - y_le) * 0.92),
+  (x_c - half_t * 0.78, y_le + (y_te - y_le) * 0.72),
+  (x_c - half_t,        y_le + (y_te - y_le) * 0.45),
+  (x_c - half_t * 0.65, y_le + (y_te - y_le) * 0.22)
+]
+
+# Canopy arch section (x_l = X_w, y_l = Z_w, z_l = -Y_w)
+def canopy_sec(w, z_base, z_peak) = [
+  (0.0, z_peak),
+  (-w * 0.38, z_base + (z_peak - z_base) * 0.92),
+  (-w * 0.72, z_base + (z_peak - z_base) * 0.70),
+  (-w * 0.94, z_base + (z_peak - z_base) * 0.36),
+  (-w,        z_base),
+  (0.0,       z_base - 0.04),
+  (w,         z_base),
+  (w * 0.94,  z_base + (z_peak - z_base) * 0.36),
+  (w * 0.72,  z_base + (z_peak - z_base) * 0.70),
+  (w * 0.38,  z_base + (z_peak - z_base) * 0.92)
+]
+
+# Caret-shaped rhomboid intake profile (x_l = +X_w, y_l = +Z_w, z_l = -Y_w)
+def caret_sec(x_in_top, z_top, x_out_top, z_out_top, x_out_bot, z_out_bot, x_in_bot, z_bot) = [
+  (x_in_top,  z_top),
+  (x_in_bot,  z_bot),
+  (x_out_bot, z_out_bot),
+  (x_out_top, z_out_top)
+]
+
+# ============================================================
+# 2. RADOME NOSE CONE, PITOT PROBE & CHIN EOTS SENSOR POD
+# ============================================================
+radome = loft([
+  (6.50, fuse_sec(0.96,  -0.10, 0.62,   0.64,   0.38,  0.58,  -0.56)),
+  (7.60, fuse_sec(0.70,  -0.08, 0.44,   0.46,   0.26,  0.42,  -0.44)),
+  (8.50, fuse_sec(0.42,  -0.06, 0.25,   0.26,   0.13,  0.24,  -0.29)),
+  (9.15, fuse_sec(0.18,  -0.04, 0.11,   0.10,   0.04,  0.10,  -0.15)),
+  (9.58, fuse_sec(0.032, -0.02, 0.020,  0.015,  0.005, 0.018, -0.042))
+], segs=48, align=false)
+  | rot(90, 0, 0)
+  | mat("radome_composite", color=(0.28, 0.31, 0.36), metallic=0.14, roughness=0.50)
+  | group("raptor/airframe")
+
+# Metallic radome lightning-diverter collar ring
+radome_collar = loft([
+  (6.42, fuse_sec(0.985, -0.10, 0.635, 0.655, 0.39, 0.595, -0.575)),
+  (6.56, fuse_sec(0.965, -0.10, 0.625, 0.645, 0.38, 0.585, -0.565))
+], segs=48, align=false)
+  | rot(90, 0, 0)
+  | mat("ram_silver_trim", color=(0.56, 0.60, 0.66), metallic=0.35, roughness=0.40)
+  | group("raptor/airframe")
+
+pitot = cone(0.020, 0.004, 0.44, segs=16)
+  | rot(90, 0, 0)
+  | move(0, -9.76, -0.02)
+  | mat("steel_probe", color=(0.72, 0.75, 0.80), metallic=0.92, roughness=0.20)
+  | group("raptor/airframe")
+
+# Faceted 5th-gen chin EOTS electro-optical sapphire sensor housing
+eots_housing = loft([
+  (5.40, [(-0.15, -0.58), (0.15, -0.58), (0.12, -0.78), (-0.12, -0.78)]),
+  (5.95, [(-0.14, -0.55), (0.14, -0.55), (0.10, -0.82), (-0.10, -0.82)]),
+  (6.38, [(-0.08, -0.52), (0.08, -0.52), (0.04, -0.72), (-0.04, -0.72)])
+], segs=16, align=false)
+  | rot(90, 0, 0)
+  | mat("eots_frame", color=(0.16, 0.18, 0.22), metallic=0.65, roughness=0.35)
+  | group("raptor/sensors")
+
+eots_window = loft([
+  (5.92, [(-0.09, -0.70), (0.09, -0.70), (0.08, -0.835), (-0.08, -0.835)]),
+  (6.34, [(-0.05, -0.62), (0.05, -0.62), (0.03, -0.74),  (-0.03, -0.74)])
+], segs=12, align=false)
+  | rot(90, 0, 0)
+  | mat("eots_sapphire", color=(0.18, 0.42, 0.56), alpha=0.72, metallic=0.45, roughness=0.06, emissive=(0.06, 0.18, 0.28), emissive_strength=0.6)
+  | group("raptor/sensors")
+
+# ============================================================
+# 3. MAIN BLENDED CHINED STEALTH FUSELAGE (WITH COCKPIT BAY CUTOUT)
+# ============================================================
+_fuse_raw = loft([
+  (-7.45, aft_sec (1.36,   0.06, 1.18,  0.54,  0.20, 0.96, -0.34)),
+  (-6.75, aft_sec (1.60,   0.06, 1.24,  0.76,  0.40, 1.06, -0.44)),
+  (-5.50, aft_sec (1.84,   0.04, 1.30,  0.96,  0.66, 1.18, -0.54)),
+  (-3.60, aft_sec (2.02,   0.02, 1.38,  1.06,  0.84, 1.28, -0.62)),
+  (-1.60, aft_sec (2.08,   0.00, 1.42,  1.10,  0.98, 1.34, -0.67)),
+  ( 0.20, fuse_sec(1.98,  -0.02, 1.30,  1.12,  0.86, 1.24, -0.69)),
+  ( 1.60, fuse_sec(1.74,  -0.06, 1.08,  1.12,  0.80, 1.06, -0.70)),
+  ( 2.85, fuse_sec(1.40,  -0.10, 0.84,  1.02,  0.68, 0.84, -0.70)),
+  ( 4.20, fuse_sec(1.24,  -0.12, 0.74,  0.88,  0.56, 0.74, -0.68)),
+  ( 5.40, fuse_sec(1.14,  -0.11, 0.70,  0.76,  0.47, 0.68, -0.64)),
+  ( 6.55, fuse_sec(0.95,  -0.10, 0.61,  0.63,  0.37, 0.57, -0.55))
+], segs=56, align=false)
+  | rot(90, 0, 0)
+
+# Real recessed cockpit well cut cleanly into forward upper fuselage
+_cockpit_cut = loft([
+  (2.65, [(-0.34, 0.50), (0.34, 0.50), (0.42, 1.38), (-0.42, 1.38)]),
+  (3.60, [(-0.44, 0.36), (0.44, 0.36), (0.50, 1.38), (-0.50, 1.38)]),
+  (4.70, [(-0.40, 0.36), (0.40, 0.36), (0.46, 1.38), (-0.46, 1.38)]),
+  (5.55, [(-0.22, 0.48), (0.22, 0.48), (0.28, 1.38), (-0.28, 1.38)])
+], segs=24, align=false)
+  | rot(90, 0, 0)
+
+fuselage = _fuse_raw
+  | cut(_cockpit_cut)
+  | mat("air_superiority_gray", color=(0.47, 0.51, 0.56), metallic=0.24, roughness=0.45)
+  | group("raptor/airframe")
+
+# Sleek tapered dorsal spine fairing flowing smoothly aft from the bubble canopy
+dorsal_spine = loft([
+  (-1.85, [(-0.14, 0.96), (0.14, 0.96), (0.06, 1.07), (-0.06, 1.07)]),
+  (-0.60, [(-0.26, 1.02), (0.26, 1.02), (0.14, 1.17), (-0.14, 1.17)]),
+  ( 0.80, [(-0.34, 1.04), (0.34, 1.04), (0.18, 1.22), (-0.18, 1.22)]),
+  ( 1.75, [(-0.36, 0.98), (0.36, 0.98), (0.20, 1.21), (-0.20, 1.21)]),
+  ( 2.35, [(-0.28, 0.92), (0.28, 0.92), (0.14, 1.08), (-0.14, 1.08)])
+], segs=24, align=false)
+  | rot(90, 0, 0)
+  | mat("tactical_camo_dark", color=(0.35, 0.39, 0.44), metallic=0.26, roughness=0.44)
+  | group("raptor/details")
+
+# Dorsal stealth camouflage diamond patch & aerial refueling receptacle slipway
+refuel_panel = loft([
+  (-1.05, [(-0.12, 1.06), (0.12, 1.06), (0.08, 1.15), (-0.08, 1.15)]),
+  (-0.25, [(-0.22, 1.08), (0.22, 1.08), (0.18, 1.21), (-0.18, 1.21)]),
+  ( 0.55, [(-0.12, 1.10), (0.12, 1.10), (0.08, 1.22), (-0.08, 1.22)])
+], segs=16, align=false)
+  | rot(90, 0, 0)
+  | mat("ram_silver_trim", color=(0.56, 0.60, 0.66), metallic=0.35, roughness=0.38)
+  | group("raptor/details")
+
+refuel_slot = box(0.14, 0.50, 0.05)
+  | move(0, 0.25, 1.20)
+  | mat("cockpit_charcoal", color=(0.12, 0.13, 0.16), metallic=0.60, roughness=0.45)
+  | group("raptor/details")
+
+# Twin flush-contoured dorsal ECS auxiliary louver vents flanking spine behind cockpit
+_ecs_r = box(0.24, 0.64, 0.06)
+  | rot(2, 18, -10)
+  | move(0.68, -0.55, 0.98)
+  | mat("cockpit_charcoal", color=(0.13, 0.15, 0.18), metallic=0.55, roughness=0.50)
+
+ecs_right = _ecs_r | group("raptor/details")
+ecs_left  = _ecs_r | mirror(x, union=false) | group("raptor/details")
+
+# Twin flush bare-titanium aft engine heat-shield deck plates hugging the twin nacelles
+_heatshield_r = loft([
+  (-7.40, [(0.28, 0.30), (1.10, 0.30), (1.02, 0.50), (0.42, 0.53)]),
+  (-6.50, [(0.30, 0.48), (1.14, 0.48), (1.04, 0.72), (0.44, 0.75)]),
+  (-5.65, [(0.36, 0.64), (1.16, 0.64), (1.04, 0.88), (0.48, 0.90)])
+], segs=24, align=false)
+  | rot(90, 0, 0)
+  | mat("titanium_heatshield", color=(0.30, 0.32, 0.36), metallic=0.86, roughness=0.32)
+
+heatshield_right = _heatshield_r | group("raptor/engines")
+heatshield_left  = _heatshield_r | mirror(x, union=false) | group("raptor/engines")
+
+# ============================================================
+# 4. COCKPIT INTERIOR, EJECTION SEAT, HUD & GOLD BUBBLE CANOPY
+# ============================================================
+cockpit_tub = loft([
+  (2.70, [(-0.33, 0.48), (0.33, 0.48), (0.36, 0.66), (-0.36, 0.66)]),
+  (3.65, [(-0.43, 0.34), (0.43, 0.34), (0.45, 0.62), (-0.45, 0.62)]),
+  (4.75, [(-0.39, 0.34), (0.39, 0.34), (0.41, 0.60), (-0.41, 0.60)]),
+  (5.48, [(-0.21, 0.46), (0.21, 0.46), (0.24, 0.66), (-0.24, 0.66)])
+], segs=24, align=false)
+  | rot(90, 0, 0)
+  | mat("cockpit_charcoal", color=(0.11, 0.12, 0.14), metallic=0.15, roughness=0.80)
+  | group("raptor/cockpit")
+
+glare_shield = box(0.62, 0.52, 0.22)
+  | rot(-14, 0, 0)
+  | move(0, -4.92, 0.72)
+  | mat("cockpit_charcoal", color=(0.11, 0.12, 0.14), metallic=0.15, roughness=0.80)
+  | group("raptor/cockpit")
+
+hud_glass = box(0.24, 0.018, 0.22)
+  | rot(32, 0, 0)
+  | move(0, -4.72, 0.96)
+  | mat("hud_combiner", color=(0.18, 0.95, 0.42), alpha=0.55, emissive=(0.12, 0.95, 0.38), emissive_strength=1.9, roughness=0.05)
+  | group("raptor/cockpit")
+
+_seat_back = box(0.46, 0.14, 0.88) | move(0, 0, 0.44)
+_seat_head = box(0.32, 0.20, 0.28) | move(0, -0.02, 0.96)
+_seat_pan  = box(0.48, 0.46, 0.12) | move(0, -0.22, 0.06)
+_rail_r    = cyl(0.024, 0.95, segs=12) | move( 0.18, 0.08, 0.52)
+_rail_l    = cyl(0.024, 0.95, segs=12) | move(-0.18, 0.08, 0.52)
+ejection_seat = _seat_back
+  | add(_seat_head)
+  | add(_seat_pan)
+  | add(_rail_r)
+  | add(_rail_l)
+  | rot(22, 0, 0)
+  | move(0, -3.55, 0.46)
+  | mat("seat_tactical", color=(0.16, 0.17, 0.19), metallic=0.25, roughness=0.72)
+  | group("raptor/cockpit")
+
+_canopy_sill_outer = loft([
+  (1.65, canopy_sec(0.28, 0.92, 1.14)),
+  (2.65, canopy_sec(0.54, 0.80, 1.06)),
+  (3.85, canopy_sec(0.61, 0.72, 0.96)),
+  (4.95, canopy_sec(0.53, 0.64, 0.86)),
+  (5.90, canopy_sec(0.22, 0.58, 0.72))
+], segs=40, align=false)
+  | rot(90, 0, 0)
+
+canopy_frame = _canopy_sill_outer
+  | cut(_cockpit_cut)
+  | mat("canopy_sill", color=(0.18, 0.20, 0.23), metallic=0.65, roughness=0.38)
+  | group("raptor/cockpit")
+
+# Frameless F-22 gold-amber ITO stealth teardrop bubble canopy
+canopy_glass = loft([
+  (1.50, canopy_sec(0.14, 0.98, 1.12)),
+  (2.25, canopy_sec(0.42, 0.90, 1.40)),
+  (3.15, canopy_sec(0.54, 0.82, 1.68)),
+  (4.05, canopy_sec(0.56, 0.76, 1.74)),
+  (4.85, canopy_sec(0.48, 0.70, 1.49)),
+  (5.55, canopy_sec(0.32, 0.66, 1.04)),
+  (5.98, canopy_sec(0.10, 0.62, 0.72))
+], segs=48, align=false)
+  | rot(90, 0, 0)
+  | mat("gold_canopy_glass", color=(0.78, 0.58, 0.22), alpha=0.45, transmission=0.58, ior=1.52, metallic=0.22, roughness=0.06)
+  | group("raptor/cockpit")
+
+# ============================================================
+# 5. TWIN BOLD CARET STEALTH AIR INTAKES (HOLLOW COWL + DUCT + FAN)
+# ============================================================
+# Iconic forward-swept rhomboid F-22 caret intakes with overhanging upper lip
+_intake_outer_r = loft([
+  (-1.00, caret_sec(1.18, 0.58, 2.02, 0.14, 1.84, -0.44, 1.02, -0.58)),
+  ( 1.00, caret_sec(1.04, 0.56, 2.04, 0.22, 1.86, -0.50, 0.94, -0.60)),
+  ( 2.60, caret_sec(0.92, 0.50, 1.98, 0.24, 1.76, -0.50, 0.86, -0.58)),
+  ( 3.75, caret_sec(0.88, 0.44, 1.90, 0.20, 1.66, -0.48, 0.84, -0.54))
+], segs=32, align=false)
+  | rot(90, 0, 0)
+
+# Deep hollow rhomboid intake tunnel cutter
+_intake_cut_r = loft([
+  ( 0.20, caret_sec(1.12, 0.38, 1.84, 0.10, 1.66, -0.38, 1.04, -0.46)),
+  ( 2.60, caret_sec(1.00, 0.38, 1.84, 0.14, 1.64, -0.40, 0.96, -0.48)),
+  ( 4.10, caret_sec(0.96, 0.32, 1.78, 0.12, 1.56, -0.38, 0.94, -0.44))
+], segs=24, align=false)
+  | rot(90, 0, 0)
+
+# Swept caret face slice (angles the intake mouth aft-outboard ~26 deg & overhanging top ~22 deg)
+_lip_slice_r = box(2.8, 2.2, 2.8)
+  | rot(-22, 0, -26)
+  | move(1.88, -4.60, -0.06)
+
+_intake_r = _intake_outer_r
+  | cut(_lip_slice_r)
+  | cut(_intake_cut_r)
+  | mat("air_superiority_gray", color=(0.47, 0.51, 0.56), metallic=0.24, roughness=0.45)
+
+intake_right = _intake_r | group("raptor/intakes")
+intake_left  = _intake_r | mirror(x, union=false) | group("raptor/intakes")
+
+# Deep intake interior dark backplate & metallic S-duct radar-blocker vanes
+_fan_hub_r = cyl(0.36, 0.18, segs=24, axis=y)
+  | move(1.42, -0.60, -0.10)
+  | mat("intake_dark", color=(0.06, 0.07, 0.09), metallic=0.50, roughness=0.60)
+_vane1_r = box(0.68, 0.10, 0.04) | rot(0,  30, 0) | move(1.42, -0.70, -0.10)
+_vane2_r = box(0.68, 0.10, 0.04) | rot(0, -30, 0) | move(1.42, -0.70, -0.10)
+_vane3_r = box(0.68, 0.10, 0.04) | rot(0,  90, 0) | move(1.42, -0.70, -0.10)
+_fan_r = _fan_hub_r
+  | add(_vane1_r)
+  | add(_vane2_r)
+  | add(_vane3_r)
+  | mat("titanium_vane", color=(0.24, 0.27, 0.31), metallic=0.85, roughness=0.32)
+
+fan_right = _fan_r | group("raptor/intakes")
+fan_left  = _fan_r | mirror(x, union=false) | group("raptor/intakes")
+
+# ============================================================
+# 6. MAIN SWEPT TRAPEZOIDAL STEALTH WINGS + RAM TRIM + CONTROL SURFACES
+# ============================================================
+# Signature F-22 planform: 42 deg leading-edge sweep, -17 deg forward-swept trailing edge
+# Root X=1.15 -> tip X=6.78
+_wing_r = loft([
+  (1.15, airfoil_x(-3.20, 4.40, -0.02, 0.44, 0.05)),
+  (2.15, airfoil_x(-2.29, 4.10, -0.03, 0.34, 0.04)),
+  (4.50, airfoil_x(-0.18, 3.38, -0.08, 0.20, 0.025)),
+  (6.78, airfoil_x( 1.87, 2.68, -0.14, 0.07, 0.008))
+], segs=40, align=false)
+  | rot(0, 90, 0)
+  | mat("air_superiority_gray", color=(0.47, 0.51, 0.56), metallic=0.24, roughness=0.45)
+
+wing_right = _wing_r | group("raptor/wings")
+wing_left  = _wing_r | mirror(x, union=false) | group("raptor/wings")
+
+# Crisp two-tone stealth camouflage wing center panel (clean geometric trapezoidal slab hugging wing airfoil)
+_wing_camo_r = loft([
+  (2.15, airfoil_x(-1.45, 2.95, -0.03, 0.365, 0.044)),
+  (4.40, airfoil_x( 0.42, 2.45, -0.078, 0.222, 0.028)),
+  (6.05, airfoil_x( 1.65, 2.22, -0.122, 0.122, 0.015))
+], segs=32, align=false)
+  | rot(0, 90, 0)
+  | mat("tactical_camo_dark", color=(0.37, 0.41, 0.46), metallic=0.25, roughness=0.45)
+
+wing_camo_right = _wing_camo_r | group("raptor/wings")
+wing_camo_left  = _wing_camo_r | mirror(x, union=false) | group("raptor/wings")
+
+# Contrasting lighter silver-gray RAM leading-edge flap strip along wing LE
+_le_flap_r = loft([
+  (2.05, airfoil_x(-2.40, -1.78, -0.03, 0.255, 0.02)),
+  (4.50, airfoil_x(-0.20,  0.34, -0.08, 0.160, 0.015)),
+  (6.72, airfoil_x( 1.82,  2.14, -0.14, 0.068, 0.006))
+], segs=24, align=false)
+  | rot(0, 90, 0)
+  | mat("ram_silver_trim", color=(0.56, 0.60, 0.66), metallic=0.32, roughness=0.40)
+
+le_flap_right = _le_flap_r | group("raptor/wings")
+le_flap_left  = _le_flap_r | mirror(x, union=false) | group("raptor/wings")
+
+# Contrasting trailing-edge flaperon & aileron control surface strips
+_te_flap_r = loft([
+  (2.15, airfoil_x(3.25, 4.12, -0.03, 0.185, 0.015)),
+  (4.45, airfoil_x(2.68, 3.40, -0.08, 0.125, 0.010)),
+  (6.45, airfoil_x(2.24, 2.78, -0.13, 0.064, 0.005))
+], segs=24, align=false)
+  | rot(0, 90, 0)
+  | mat("ram_silver_trim", color=(0.56, 0.60, 0.66), metallic=0.32, roughness=0.40)
+
+te_flap_right = _te_flap_r | group("raptor/wings")
+te_flap_left  = _te_flap_r | mirror(x, union=false) | group("raptor/wings")
+
+# Glowing wingtip navigation lights (Starboard +X = Emerald Green, Port -X = Crimson Red)
+nav_light_right = box(0.08, 0.34, 0.055)
+  | move(6.78, 2.18, -0.14)
+  | mat("nav_green", color=(0.15, 0.95, 0.35), emissive=(0.10, 1.0, 0.32), emissive_strength=2.5, roughness=0.15)
+  | group("raptor/lights")
+
+nav_light_left = box(0.08, 0.34, 0.055)
+  | move(-6.78, 2.18, -0.14)
+  | mat("nav_red", color=(0.98, 0.16, 0.14), emissive=(1.0, 0.12, 0.10), emissive_strength=2.5, roughness=0.15)
+  | group("raptor/lights")
+
+# ============================================================
+# 7. HORIZONTAL STABILATORS (EXACT 42/-17 STEALTH DIAMOND), BOOMS & VERTICAL TAILS
+# ============================================================
+# Exact F-22 diamond planform: LE sweep +42 deg, TE sweep -17 deg (zero kink!)
+_htail_r = loft([
+  (1.25, airfoil_x(4.65, 8.65,  0.04, 0.20, 0.0)),
+  (2.75, airfoil_x(6.00, 8.19,  0.02, 0.13, 0.0)),
+  (4.35, airfoil_x(7.44, 7.70, -0.02, 0.05, 0.0))
+], segs=32, align=false)
+  | rot(0, 90, 0)
+  | mat("air_superiority_gray", color=(0.47, 0.51, 0.56), metallic=0.24, roughness=0.45)
+
+htail_right = _htail_r | group("raptor/tail")
+htail_left  = _htail_r | mirror(x, union=false) | group("raptor/tail")
+
+# Lighter RAM leading-edge trim on horizontal stabilators
+_htail_trim_r = loft([
+  (1.65, airfoil_x(5.00, 5.42,  0.035, 0.135, 0.0)),
+  (4.28, airfoil_x(7.38, 7.62, -0.018, 0.052, 0.0))
+], segs=20, align=false)
+  | rot(0, 90, 0)
+  | mat("ram_silver_trim", color=(0.56, 0.60, 0.66), metallic=0.32, roughness=0.40)
+
+htail_trim_right = _htail_trim_r | group("raptor/tail")
+htail_trim_left  = _htail_trim_r | mirror(x, union=false) | group("raptor/tail")
+
+# Twin tail booms straddling the 2D nozzles from Y=+4.00 to Y=+8.70
+_boom_r = loft([
+  (-8.70, [(1.24, 0.09), (1.44, 0.04), (1.46, 0.01), (1.40, -0.05), (1.24, -0.06)]),
+  (-7.80, [(1.18, 0.25), (1.56, 0.12), (1.62, 0.04), (1.48, -0.14), (1.18, -0.16)]),
+  (-6.20, [(1.16, 0.40), (1.72, 0.18), (1.80, 0.04), (1.62, -0.22), (1.16, -0.24)]),
+  (-4.00, [(1.10, 0.48), (1.82, 0.24), (1.92, 0.04), (1.72, -0.28), (1.10, -0.30)])
+], segs=32, align=false)
+  | rot(90, 0, 0)
+  | mat("tactical_camo_dark", color=(0.35, 0.39, 0.44), metallic=0.28, roughness=0.42)
+
+boom_right = _boom_r | group("raptor/tail")
+boom_left  = _boom_r | mirror(x, union=false) | group("raptor/tail")
+
+# Twin canted vertical stabilizers (canted outward 28 deg, 42 deg LE sweep, clean straight TE!)
+_vtail_r = loft([
+  (0.16, vtail_sec(1.38, 3.70, 7.85, 0.115)),
+  (1.60, vtail_sec(2.15, 5.05, 7.65, 0.085)),
+  (3.08, vtail_sec(2.94, 6.42, 7.45, 0.040))
+], segs=32, align=false)
+  | mat("air_superiority_gray", color=(0.47, 0.51, 0.56), metallic=0.24, roughness=0.45)
+
+vtail_right = _vtail_r | group("raptor/tail")
+vtail_left  = _vtail_r | mirror(x, union=false) | group("raptor/tail")
+
+# Darker tactical stealth rudder accent panels on vertical stabilizers
+_rudder_r = loft([
+  (0.45, vtail_sec(1.53, 6.45, 7.82, 0.072)),
+  (2.75, vtail_sec(2.76, 6.80, 7.50, 0.036))
+], segs=24, align=false)
+  | mat("tactical_camo_dark", color=(0.35, 0.39, 0.44), metallic=0.26, roughness=0.44)
+
+rudder_right = _rudder_r | group("raptor/tail")
+rudder_left  = _rudder_r | mirror(x, union=false) | group("raptor/tail")
+
+# Aerodynamic tapered vertical tail-tip RWR / anti-collision fairings
+_tail_pod_r = loft([
+  (-7.52, [(2.92, 3.06), (2.96, 3.06), (2.96, 3.10), (2.92, 3.10)]),
+  (-7.35, [(2.90, 3.04), (2.98, 3.04), (2.98, 3.12), (2.90, 3.12)]),
+  (-6.55, [(2.90, 3.04), (2.98, 3.04), (2.98, 3.12), (2.90, 3.12)]),
+  (-6.36, [(2.92, 3.05), (2.96, 3.05), (2.96, 3.09), (2.92, 3.09)])
+], segs=16, align=false)
+  | rot(90, 0, 0)
+  | mat("ram_silver_trim", color=(0.56, 0.60, 0.66), metallic=0.35, roughness=0.38)
+
+tail_pod_right = _tail_pod_r | group("raptor/tail")
+tail_pod_left  = _tail_pod_r | mirror(x, union=false) | group("raptor/tail")
+
+# ============================================================
+# 8. TWIN 2D THRUST-VECTORING EXHAUST NOZZLES & AFTERBURNER CORES
+# ============================================================
+# Central stealth beaver-tail wedge between the twin nozzles
+beaver_tail = loft([
+  (-8.55, [(-0.08, 0.04), (0.08, 0.04), (0.08, -0.03), (-0.08, -0.03)]),
+  (-7.60, [(-0.18, 0.22), (0.18, 0.22), (0.16, -0.18), (-0.16, -0.18)]),
+  (-6.80, [(-0.24, 0.36), (0.24, 0.36), (0.22, -0.30), (-0.22, -0.30)])
+], segs=24, align=false)
+  | rot(90, 0, 0)
+  | mat("titanium_heatshield", color=(0.30, 0.32, 0.36), metallic=0.86, roughness=0.32)
+  | group("raptor/engines")
+
+# Right 2D pitch-vectoring titanium nozzle shroud
+_noz_outer_r = loft([
+  (-8.76, [(0.24,  0.19), (1.12,  0.19), (1.15,  0.04), (1.12, -0.15), (0.24, -0.15), (0.21,  0.04)]),
+  (-7.90, [(0.20,  0.35), (1.16,  0.35), (1.20,  0.04), (1.16, -0.28), (0.20, -0.28), (0.16,  0.04)]),
+  (-7.10, [(0.16,  0.44), (1.18,  0.44), (1.22,  0.04), (1.18, -0.34), (0.16, -0.34), (0.14,  0.04)])
+], segs=32, align=false)
+  | rot(90, 0, 0)
+
+_noz_cut_r = loft([
+  (-9.00, [(0.30,  0.13), (1.06,  0.13), (1.06, -0.09), (0.30, -0.09)]),
+  (-7.48, [(0.28,  0.24), (1.08,  0.24), (1.08, -0.20), (0.28, -0.20)])
+], segs=24, align=false)
+  | rot(90, 0, 0)
+
+_petal_top_r = box(0.76, 0.58, 0.05) | rot(-10, 0, 0) | move(0.68, 8.62,  0.16)
+_petal_bot_r = box(0.76, 0.58, 0.05) | rot( 10, 0, 0) | move(0.68, 8.62, -0.12)
+
+_nozzle_r = _noz_outer_r
+  | cut(_noz_cut_r)
+  | add(_petal_top_r)
+  | add(_petal_bot_r)
+  | mat("titanium_nozzle", color=(0.22, 0.24, 0.28), metallic=0.94, roughness=0.26)
+
+nozzle_right = _nozzle_r | group("raptor/engines")
+nozzle_left  = _nozzle_r | mirror(x, union=false) | group("raptor/engines")
+
+# Outer electric-blue afterburner plasma liner
+_ab_blue_r = loft([
+  (-8.42, [(0.36,  0.08), (1.00,  0.08), (1.00, -0.04), (0.36, -0.04)]),
+  (-7.56, [(0.32,  0.20), (1.04,  0.20), (1.04, -0.16), (0.32, -0.16)])
+], segs=24, align=false)
+  | rot(90, 0, 0)
+  | mat("afterburner_blue", color=(0.35, 0.68, 1.0), emissive=(0.28, 0.62, 1.0), emissive_strength=2.4, roughness=0.2)
+
+afterburner_right = _ab_blue_r | group("raptor/engines")
+afterburner_left  = _ab_blue_r | mirror(x, union=false) | group("raptor/engines")
+
+# Hot amber-white inner Mach core ring inside nozzle
+_ab_core_r = box(0.46, 0.12, 0.07)
+  | move(0.68, 8.43, 0.02)
+  | mat("afterburner_core", color=(1.0, 0.78, 0.40), emissive=(1.0, 0.68, 0.25), emissive_strength=3.0, roughness=0.1)
+
+ab_core_right = _ab_core_r | group("raptor/engines")
+ab_core_left  = _ab_core_r | mirror(x, union=false) | group("raptor/engines")
+
+# ============================================================
+# 9. VENTRAL WEAPONS BAY DOORS & BELLY DETAILS
+# ============================================================
+# Flush main internal weapons bay doors under central belly (Y = -1.2 to +3.6)
+ventral_bay_center = box(1.52, 4.40, 0.06)
+  | move(0, 1.10, -0.68)
+  | mat("tactical_camo_dark", color=(0.35, 0.39, 0.44), metallic=0.26, roughness=0.45)
+  | group("raptor/details")
+
+# Subtle center weapons-bay door keel seam (clean aspect ratio <= 45:1)
+ventral_bay_seam = box(0.11, 4.20, 0.10)
+  | move(0, 1.10, -0.68)
+  | mat("cockpit_charcoal", color=(0.14, 0.16, 0.19), metallic=0.50, roughness=0.50)
+  | group("raptor/details")
+
+# Twin side AIM-9X internal bay fairings flanking main belly bay
+_side_bay_r = box(0.32, 3.10, 0.08)
+  | rot(0, -14, 0)
+  | move(1.04, 0.50, -0.63)
+  | mat("ram_silver_trim", color=(0.56, 0.60, 0.66), metallic=0.30, roughness=0.42)
+
+side_bay_right = _side_bay_r | group("raptor/details")
+side_bay_left  = _side_bay_r | mirror(x, union=false) | group("raptor/details")
+
+# Aft belly arrestor-hook stealth fairing
+hook_fairing = loft([
+  (-6.90, [(-0.12, -0.36), (0.12, -0.36), (0.06, -0.48), (-0.06, -0.48)]),
+  (-5.20, [(-0.18, -0.48), (0.18, -0.48), (0.10, -0.62), (-0.10, -0.62)]),
+  (-4.10, [(-0.14, -0.54), (0.14, -0.54), (0.06, -0.64), (-0.06, -0.64)])
+], segs=16, align=false)
+  | rot(90, 0, 0)
+  | mat("tactical_camo_dark", color=(0.35, 0.39, 0.44), metallic=0.28, roughness=0.44)
+  | group("raptor/details")
